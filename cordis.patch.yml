@@ -1,0 +1,12 @@
+# One Loader entry for the whole suite.
+#
+# The suite must be a single entry: client-modules keys the browser module
+# graph by package name and rejects a package whose entries resolve from more
+# than one active Loader source, which would cost the settings page.
+#
+# The seven features keep their own modules, Config groups and inject inside
+# plugin/index.mjs, which mounts them in dependency order.
+
+- insert:
+    - id: skadi
+      name: dsh-skadi

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Skadi suite",
+    "description": "Seven plugins for long agent tasks: machine context, work-type card, task ledger, delegation board, on-demand tools, output hygiene and reply tics. Each ships as its own plugin row."
+  }
+}

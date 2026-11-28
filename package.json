@@ -1,0 +1,59 @@
+{
+  "name": "dsh-skadi",
+  "version": "0.3.2",
+  "type": "module",
+  "description": "Skadi suite: machine context, work-type card, task ledger, delegation board, on-demand tools, output hygiene and reply tics composed into one plugin.",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "skadi"
+  ],
+  "license": "MIT",
+  "exports": {
+    ".": "./plugin/index.mjs",
+    "./client": "./plugin/env/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "plugin",
+    "locale",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE",
+    "README.zh-CN.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ],
+      "platform": "web"
+    }
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.19.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/dsh": ">=0.2.3-alpha.2 <0.3.0"
+  },
+  "scripts": {
+    "test": "node --test --test-isolation=none test/*.spec.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/citydirector/dsh-skadi.git"
+  },
+  "homepage": "https://github.com/citydirector/dsh-skadi#readme"
+}

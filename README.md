@@ -1,0 +1,115 @@
+# dsh-skadi
+
+**English** · [简体中文](README.zh-CN.md)
+
+[![Release](https://img.shields.io/github/v/tag/citydirector/dsh-skadi?label=release)](https://github.com/citydirector/dsh-skadi/tags) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+Seven DeepSeek Harness features for long agent tasks, composed into **one
+plugin**. Adding the bundle inserts one Loader entry; the seven features mount
+inside it, each with its own module, its own `Config` group and its own
+`inject`. The persona presets live in
+[dsh-skadi-presets](https://github.com/citydirector/dsh-skadi-presets).
+
+## Why one entry
+
+`@deepseek-ai/dsh-client-modules` keys the browser module graph by package name
+and rejects a package whose entries resolve from more than one active Loader
+source (`reconcilePackage`). A package that inserts seven rows of its own
+subpaths therefore loses its browser half — the settings page included. One
+entry keeps the package name unique, so `dsh.client` loads.
+
+The trade-off is placement: disabling the row disables the whole suite, and the
+Plugins list shows one entry instead of seven.
+
+## Features
+
+| Module | What it does |
+| --- | --- |
+| `plugin/env` | Detected OS and toolchain as runtime context, plus user notes, with a settings page. Provides the `skadiEnv` service. |
+| `plugin/track` | Task frame, ledger, inbox and debt reminders. Registers `frame_update` and `ledger_update`, provides the `skadiTrack` service. |
+| `plugin/context` | Picks one work-type card per user message and sends it as runtime context. |
+| `plugin/discover` | Keeps rarely used tools out of requests and registers `tool_load`. |
+| `plugin/council` | Saves long subagent reports, passes frozen decisions down, throttles delegation. |
+| `plugin/guard` | Rejects machine-private data and conversation narrative in written output. |
+| `plugin/voice` | Checks the final reply against a verbal-tic word list and asks for one rewrite on a hard hit. |
+
+Modules mount in dependency order — `env` and `track` first, so the services the
+later ones read through `ctx.get()` already exist. A module whose injected
+services are missing waits instead of failing; the suite still loads in a
+profile without tools or a system prompt.
+
+## Install
+
+Install from this repository into the profile you use (`desktop`, `web`, …):
+
+```sh
+dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.2
+```
+
+Then reload DSH. The bundle patch inserts the single `skadi` row; the package
+itself is not a plugin, so no row names `dsh-skadi` bare.
+
+After installation, start a new session and verify:
+
+- `frame_update`, `ledger_update` and `tool_load` are available;
+- the runtime context contains the machine environment and work-type card;
+- Settings → Machine environment shows detected values and accepts notes.
+
+## Configuration
+
+The Loader entry id is `skadi`. Its `Config` keeps `env`'s fields at the top
+level, because that feature's settings page addresses them by name, and groups
+the rest per module:
+
+```yaml
+- id: skadi
+  config:
+    notes: '模型放在 D:\models'      # env
+    cooldownMs: 600000              # env
+    track:
+      minTodos: 2
+    voice:
+      rewriteOnHard: false
+```
+
+Each module keeps the only copy of its schema: the suite spreads `Env.Config`
+and nests the other six, so a field added to a module needs no second edit here.
+The suite validates the whole config once. `env` then receives that parsed
+config directly, without a second `Config` pass, because its volatile `notes`
+field is a live reference object rather than a plain string.
+
+## Tests
+
+```sh
+pnpm install
+pnpm test
+```
+
+The test script uses `--test-isolation=none`. Node 22 rejects that flag (it only has
+`--experimental-test-isolation`), so run the tests on Node 24, the version DSH requires.
+
+The suite covers the pure parts of each module: card selection, tic matching,
+hygiene detection, ledger rendering, and the read/append paths of the services.
+Tests that start a shell or git need an environment where spawning a child
+process is allowed; they fail with `EPERM` where it is not.
+
+## Package layout
+
+- `plugin/index.mjs` — the composed entry: `Config` and the mount order.
+- `plugin/<name>/index.mjs` — one feature per directory, carried over from its
+  standalone package. `track` has since gained the gateway pass-through and the
+  fail-open counter for the compaction gate.
+- `plugin/env/client.js` — the browser half of `env`; the factory id equals the
+  package name, and it registers under the `skadi` configuration namespace.
+- `locale/<lang>.json` — package title and description.
+- `icon.svg` — the suite mark.
+
+## Related projects
+
+[DSH-build](https://github.com/citydirector/DSH-build) · [Skadi presets](https://github.com/citydirector/dsh-skadi-presets) · [PowerShell plugin](https://github.com/citydirector/dsh-pwsh-plugin) · [Remote access](https://github.com/citydirector/dsh-remote-access-proxy) · [DeepInfra proxy](https://github.com/citydirector/deepinfra-fusion-proxy) · [Loop rescue](https://github.com/citydirector/dsh-loop-rescue) · [UI Locate](https://github.com/citydirector/ui-locate-mcp) · [Session manager](https://github.com/citydirector/dsh-session-manager)
+
+## License
+
+[MIT](LICENSE). The reply-tic word list in `plugin/voice/wordlist.json` comes from
+[dsh-yubagu](https://github.com/ericenyan/dsh-yubagu) (MIT); its license is kept in
+`plugin/voice/LICENSE-dsh-yubagu`.

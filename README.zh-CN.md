@@ -1,0 +1,87 @@
+# dsh-skadi
+
+[English](README.md) · **简体中文**
+
+[![Release](https://img.shields.io/github/v/tag/citydirector/dsh-skadi?label=release)](https://github.com/citydirector/dsh-skadi/tags) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+为 DeepSeek Harness 的长任务准备的七项功能，合成**一个插件**。添加 bundle 只插入一个 Loader entry，七个功能在其中挂载，各自保留独立的模块、`Config` 分组和 `inject`。人设预设在 [dsh-skadi-presets](https://github.com/citydirector/dsh-skadi-presets)。
+
+## 为什么只用一个入口
+
+`@deepseek-ai/dsh-client-modules` 按包名组织浏览器端模块图；同一个包的入口如果来自不止一个活动的 Loader 来源，会被拒绝（`reconcilePackage`）。一个包插入七行自己的子路径，就会丢掉浏览器端，包括设置页。只用一个入口能保证包名唯一，`dsh.client` 才能加载。
+
+代价是粒度：禁用这一行会禁用整个套组，插件列表里也只显示一项而不是七项。
+
+## 功能
+
+| 模块 | 作用 |
+| --- | --- |
+| `plugin/env` | 把检测到的系统与工具链、用户写的本机说明放进运行时上下文，带设置页。提供 `skadiEnv` 服务。 |
+| `plugin/track` | 任务框架、台账、inbox 和欠账提醒。注册 `frame_update`、`ledger_update`，提供 `skadiTrack` 服务。 |
+| `plugin/context` | 每条用户消息选一张工作类型卡，作为运行时上下文发送。 |
+| `plugin/discover` | 不常用的工具不随请求发送，注册 `tool_load` 按需加载。 |
+| `plugin/council` | 长的子代理回报落盘，向下传递已拍板的决定，限制同时派发的数量。 |
+| `plugin/guard` | 拒绝写入内容里的本机私有信息和对话经过。 |
+| `plugin/voice` | 用口癖词表检查最终回复，硬命中时要求重说一次。 |
+
+模块按依赖顺序挂载：先 `env` 和 `track`，后面模块通过 `ctx.get()` 读取的服务就已存在。注入的服务缺失时，模块会等待而不是报错；profile 里没有工具或系统提示词时，套组仍能加载。
+
+## 安装
+
+从本仓库安装到你使用的 profile（`desktop`、`web` 等）：
+
+```sh
+dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.2
+```
+
+然后重载 DSH。bundle 补丁只插入 `skadi` 这一行；包本身不是插件，所以没有直接叫 `dsh-skadi` 的行。
+
+安装后新建会话，确认：
+
+- `frame_update`、`ledger_update`、`tool_load` 可用；
+- 运行时上下文里有本机环境和工作类型卡；
+- 设置 → 本机环境显示检测结果，并能编辑说明。
+
+## 配置
+
+Loader entry 的 id 是 `skadi`。`env` 的字段放在顶层，因为它的设置页按名字读取这些字段；其余模块各占一组：
+
+```yaml
+- id: skadi
+  config:
+    notes: '模型放在 D:\models'      # env
+    cooldownMs: 600000              # env
+    track:
+      minTodos: 2
+    voice:
+      rewriteOnHard: false
+```
+
+每个模块只保留一份自己的 schema：套组展开 `Env.Config`，嵌套其余六个，模块新增字段时这里不用再改。套组只校验一次完整配置；`env` 直接接收解析后的配置，不再经过自己的 `Config`，因为它的 volatile `notes` 字段是一个引用对象，不是普通字符串。
+
+## 测试
+
+```sh
+pnpm install
+pnpm test
+```
+
+测试覆盖各模块的纯逻辑部分：选卡、口癖匹配、产出卫生检测、台账渲染，以及服务的读取和追加路径。需要启动 shell 或 git 的测试要求环境允许创建子进程，否则会以 `EPERM` 失败。
+
+测试脚本使用 `--test-isolation=none`。Node 22 不认这个参数（只有 `--experimental-test-isolation`），请在 Node 24 上运行，这也是 DSH 要求的版本。
+
+## 目录
+
+- `plugin/index.mjs`：组合入口，定义 `Config` 和挂载顺序。
+- `plugin/<名称>/index.mjs`：每个功能一个目录，从原来的独立包迁入。`track` 之后新增了压缩闸门的 gateway 放行和 fail-open 计数。
+- `plugin/env/client.js`：`env` 的浏览器端；工厂 id 等于包名，注册在 `skadi` 配置命名空间下。
+- `locale/<语言>.json`：包的标题和描述。
+- `icon.svg`：套组图标。
+
+## 相关项目
+
+[DSH-build](https://github.com/citydirector/DSH-build) · [Skadi 预设](https://github.com/citydirector/dsh-skadi-presets) · [PowerShell 插件](https://github.com/citydirector/dsh-pwsh-plugin) · [远程访问](https://github.com/citydirector/dsh-remote-access-proxy) · [DeepInfra 代理](https://github.com/citydirector/deepinfra-fusion-proxy) · [循环救援](https://github.com/citydirector/dsh-loop-rescue) · [UI Locate](https://github.com/citydirector/ui-locate-mcp) · [会话管理](https://github.com/citydirector/dsh-session-manager)
+
+## 许可证
+
+[MIT](LICENSE)。`plugin/voice/wordlist.json` 的口癖词表来自 [dsh-yubagu](https://github.com/ericenyan/dsh-yubagu)（MIT），其许可证保留在 `plugin/voice/LICENSE-dsh-yubagu`。
