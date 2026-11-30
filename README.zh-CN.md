@@ -31,7 +31,7 @@
 从本仓库安装到你使用的 profile（`desktop`、`web` 等）：
 
 ```sh
-dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.2
+dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.3
 ```
 
 然后重载 DSH。bundle 补丁只插入 `skadi` 这一行；包本身不是插件，所以没有直接叫 `dsh-skadi` 的行。

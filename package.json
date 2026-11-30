@@ -1,6 +1,6 @@
 {
   "name": "dsh-skadi",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "type": "module",
   "description": "Skadi suite: machine context, work-type card, task ledger, delegation board, on-demand tools, output hygiene and reply tics composed into one plugin.",
   "keywords": [

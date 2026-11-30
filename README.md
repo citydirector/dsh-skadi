@@ -43,7 +43,7 @@ profile without tools or a system prompt.
 Install from this repository into the profile you use (`desktop`, `web`, …):
 
 ```sh
-dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.2
+dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.3
 ```
 
 Then reload DSH. The bundle patch inserts the single `skadi` row; the package

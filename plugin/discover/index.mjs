@@ -20,7 +20,7 @@ export const inject = ["tools", "systemPrompt"]
 export const Config = z.object({
   enabled: z.boolean().default(true),
   hidden: z.array(z.string()).default([
-    "schedule_*", "workflow*", "ralph*", "present*", "office_*", "subagent_fork", "list_subagent_models",
+    "schedule_*", "workflow*", "ralph*", "present*", "office_*", "document_*", "subagent_fork", "list_subagent_models",
     "cordis_*", "plugin_*", "lsp_*", "session_query*",
   ]).description("默认隐藏的工具：精确名，或以 * 结尾的前缀。"),
   never: z.array(z.string()).default(["tool_load", "frame_update", "ledger_update", "todo_write", "read", "write", "edit", "apply_patch", "glob", "grep", "bash", "pwsh", "pwsh_run"]).description("永远不隐藏的工具。"),
@@ -63,7 +63,10 @@ export function apply(ctx, config) {
     return matcher([...fromLog, ...fromCall])
   }
 
-  const allSchemas = () => { try { return ctx.tools.schemas() } catch { return [] } }
+  // DSH 0.2.3-alpha.3 replaced ctx.tools.schemas() with getAll(); keep both so either runtime works.
+  const allSchemas = () => {
+    try { return typeof ctx.tools.getAll === "function" ? [...ctx.tools.getAll()] : ctx.tools.schemas() } catch { return [] }
+  }
   const hiddenNames = (agent) => {
     const unlocked = unlockedFor(agent)
     return allSchemas().filter(s => isHidden(s.name) && !isNever(s.name) && !unlocked(s.name))
