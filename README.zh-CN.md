@@ -33,7 +33,7 @@
 从本仓库安装到你使用的 profile（`desktop`、`web` 等）：
 
 ```sh
-dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.4
+dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.5
 ```
 
 然后重载 DSH。bundle 补丁只插入 `skadi` 这一行；包本身不是插件，所以没有直接叫 `dsh-skadi` 的行。
@@ -75,7 +75,11 @@ pnpm test
 ## 目录
 
 - `plugin/index.mjs`：组合入口，定义 `Config` 和挂载顺序。
-- `plugin/<名称>/index.mjs`：每个功能一个目录，从原来的独立包迁入。`track` 之后新增了压缩闸门的 gateway 放行和 fail-open 计数。
+- `plugin/<名称>/index.mjs`：每个功能一个目录，从原来的独立包迁入。`track` 之后新增了压缩闸门的 gateway 放行和 fail-open 计数。0.3.5 起还：
+  - 锚点显示博士最近一条消息（历史保留在框架里）；每条新消息只欠一次插话分类，重复投递或已分类的消息不再追问；恢复会话后的第一条新消息和平时一样登记，不会重新扫描恢复出来的历史；
+  - 压缩线按路由模型的真实上下文窗口（`tokenMeter.contextPressure().contextWindow`，没有时回退到 `windowTokens`）计算，没有真正欠账时不提醒；
+  - 结束时只在明确的整体完成或交付声明、或“完成”和未完成里程碑的编号或名称同时出现时拉回；
+  - inbox 只收真实问题：计数为 0 的摘要（`FAIL 0`）、git 换行符提示、测试名里的 FAIL、解释性文字里的“绕过”“顺带”都不再进入；测试失败只从测试框架的状态和摘要行判断（TAP `not ok`、`# fail N`、`FAIL <文件>`、`N failed` 等）。
 - `plugin/env/client.js`：`env` 的浏览器端；工厂 id 等于包名，注册在 `skadi` 配置命名空间下。
 - `locale/<语言>.json`：包的标题和描述。
 - `icon.svg`：套组图标。

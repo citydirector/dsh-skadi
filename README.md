@@ -48,7 +48,7 @@ they only touch this plugin's state on the DSH host, so they keep working when
 Install from this repository into the profile you use (`desktop`, `web`, …):
 
 ```sh
-dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.4
+dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.5
 ```
 
 Then reload DSH. The bundle patch inserts the single `skadi` row; the package
@@ -103,7 +103,21 @@ process is allowed; they fail with `EPERM` where it is not.
 - `plugin/index.mjs` — the composed entry: `Config` and the mount order.
 - `plugin/<name>/index.mjs` — one feature per directory, carried over from its
   standalone package. `track` has since gained the gateway pass-through and the
-  fail-open counter for the compaction gate.
+  fail-open counter for the compaction gate. Since 0.3.5 it also:
+  - shows the doctor's latest message in the anchor (the history stays in the
+    frame), owes one interjection classification per new message (a redelivered
+    or already classified message is not asked for again), and raises the first
+    new message after a resumed session like any other, without re-scanning
+    restored history;
+  - draws the compaction line from the routed model's real context window
+    (`tokenMeter.contextPressure().contextWindow`, falling back to
+    `windowTokens`) and stays quiet when nothing is really owed;
+  - steers back at the end of a turn only for an explicit whole-task or
+    delivery claim, or a "done" next to an open milestone's id or title;
+  - keeps the inbox to real findings: zero counters (`FAIL 0`), git
+    line-ending notices, FAIL inside a test name and explanatory prose about
+    workarounds are ignored; test failures are read from framework status and
+    summary lines (TAP `not ok`, `# fail N`, `FAIL <file>`, `N failed`, …).
 - `plugin/env/client.js` — the browser half of `env`; the factory id equals the
   package name, and it registers under the `skadi` configuration namespace.
 - `locale/<lang>.json` — package title and description.
