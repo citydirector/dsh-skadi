@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
       SettingsValueField,
       settingsNumberField,
       settingsTextField,
-    } = require("@deepseek-ai/dsh-client-ui-primitives");
+    } = require("@deepseek-ai/dsh-client-ui-primitives/client");
     const h = react.createElement;
 
     const NS = "skadi";

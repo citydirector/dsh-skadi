@@ -19,19 +19,21 @@
 | `plugin/env` | 把检测到的系统与工具链、用户写的本机说明放进运行时上下文，带设置页。提供 `skadiEnv` 服务。 |
 | `plugin/track` | 任务框架、台账、inbox 和欠账提醒。注册 `frame_update`、`ledger_update`，提供 `skadiTrack` 服务。 |
 | `plugin/context` | 每条用户消息选一张工作类型卡，作为运行时上下文发送。 |
-| `plugin/discover` | 不常用的工具不随请求发送，注册 `tool_load` 按需加载。 |
+| `plugin/discover` | 不常用的工具不随请求发送，注册 `tool_load` 按需加载。按每个代理自己的工具视图计算，预设在自己作用域里注册的工具（`skadi`、`skadi-ptc`）也能隐藏；PTC 根下同样作用于程序可调用的绑定。 |
 | `plugin/council` | 长的子代理回报落盘，向下传递已拍板的决定，限制同时派发的数量。 |
 | `plugin/guard` | 拒绝写入内容里的本机私有信息和对话经过。 |
 | `plugin/voice` | 用口癖词表检查最终回复，硬命中时要求重说一次。 |
 
 模块按依赖顺序挂载：先 `env` 和 `track`，后面模块通过 `ctx.get()` 读取的服务就已存在。注入的服务缺失时，模块会等待而不是报错；profile 里没有工具或系统提示词时，套组仍能加载。
 
+`tool_load`、`frame_update`、`ledger_update` 声明了 `environment: 'independent'`：它们只改 DSH 主机上本插件的状态，所以 `dsh-tool-environment` 选中远程主机时仍可调用，不会以 `ENVIRONMENT_UNSUPPORTED` 失败。
+
 ## 安装
 
 从本仓库安装到你使用的 profile（`desktop`、`web` 等）：
 
 ```sh
-dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.3
+dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.4
 ```
 
 然后重载 DSH。bundle 补丁只插入 `skadi` 这一行；包本身不是插件，所以没有直接叫 `dsh-skadi` 的行。

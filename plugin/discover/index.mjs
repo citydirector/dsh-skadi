@@ -8,8 +8,10 @@
  * or `prefix*` patterns for the rest of the session. Unlocks are read back
  * from the session log, so they survive reloads and resumes.
  *
- * Hiding uses the official per-agent tool restriction, which PTC's SDK
- * generation also respects (assumption, not yet verified under PTC).
+ * Hiding uses the official per-agent tool restriction (`agent.ctx.tools
+ * .restrict({ deny })`). Restrictions filter the registrations a scope sees,
+ * which is also what a PTC root binds in programs, so the same mask covers
+ * both roots.
  */
 
 import z from "@deepseek-ai/schemastery"
@@ -27,6 +29,8 @@ export const Config = z.object({
 })
 
 const LOADER = "tool_load"
+/** PTC's program entry: never hidden, and `restrict()` refuses to name it. */
+const PROGRAM_ENTRY = "run_code"
 
 export function matcher(patterns) {
   const exact = new Set(patterns.filter(p => !p.endsWith("*")))
@@ -63,25 +67,69 @@ export function apply(ctx, config) {
     return matcher([...fromLog, ...fromCall])
   }
 
-  // DSH 0.2.3-alpha.3 replaced ctx.tools.schemas() with getAll(); keep both so either runtime works.
-  const allSchemas = () => {
-    try { return typeof ctx.tools.getAll === "function" ? [...ctx.tools.getAll()] : ctx.tools.schemas() } catch { return [] }
+  /** Masks this plugin holds, one per agent, with the definitions they hide. */
+  const masks = new WeakMap()
+
+  const listed = (read) => {
+    try {
+      const list = read()
+      return Array.isArray(list) || list?.[Symbol.iterator] ? [...list] : []
+    } catch { return [] }
+  }
+
+  /**
+   * Every tool the agent can reach, by name.
+   *
+   * Since DSH 0.2.3-alpha.2 tools live in scopes: a Web preset (skadi,
+   * skadi-ptc) registers tool-fs, present, document, schedule… inside its
+   * preset scope, which the unscoped `ctx.tools.getAll()` never lists. So the
+   * agent's own view comes first:
+   * - `ctx.tools.getAll(agent)`: the entries of the root the agent selects.
+   *   A native root lists every registration; a PTC root only `run_code`.
+   * - `ctx.tools.registrations.getAll(agent)`: the registrations the agent's
+   *   scope sees, which a PTC root binds in programs. Not a documented API, so
+   *   it is feature-detected and skipped when absent.
+   * - `ctx.tools.getAll()` (or `schemas()` before 0.2.3-alpha.3): the
+   *   unscoped root, as before.
+   * The agent's view already has this plugin's own mask applied, so the
+   * definitions the current mask hides are carried over from the last read;
+   * otherwise a hidden tool would drop out of the catalog right after being
+   * hidden.
+   */
+  const reachable = (agent) => {
+    const pool = new Map()
+    const add = (list) => {
+      for (const s of list) if (typeof s?.name === "string" && !pool.has(s.name)) pool.set(s.name, s)
+    }
+    const tools = ctx.tools
+    if (agent) {
+      add(listed(() => tools.getAll(agent)))
+      const registrations = tools?.registrations
+      if (typeof registrations?.getAll === "function") add(listed(() => registrations.getAll(agent)))
+    }
+    add(listed(() => (typeof tools.getAll === "function" ? tools.getAll() : tools.schemas())))
+    for (const s of masks.get(agent)?.hidden ?? []) if (!pool.has(s.name)) pool.set(s.name, s)
+    pool.delete(PROGRAM_ENTRY)
+    return [...pool.values()]
   }
   const hiddenNames = (agent) => {
     const unlocked = unlockedFor(agent)
-    return allSchemas().filter(s => isHidden(s.name) && !isNever(s.name) && !unlocked(s.name))
+    return reachable(agent).filter(s => isHidden(s.name) && !isNever(s.name) && !unlocked(s.name))
   }
 
   /** One restriction per agent, replaced whenever the hidden set changes. */
-  const masks = new WeakMap()
   const syncMask = (agent) => {
     if (!agent?.ctx?.tools?.restrict) return
-    const deny = hiddenNames(agent).map(s => s.name).sort()
+    const hidden = hiddenNames(agent).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    const deny = hidden.map(s => s.name)
     const key = deny.join("\n")
     const current = masks.get(agent)
-    if (current?.key === key) return
+    if (current?.key === key) {
+      current.hidden = hidden
+      return
+    }
     current?.dispose?.()
-    masks.set(agent, { key, dispose: deny.length > 0 ? agent.ctx.tools.restrict({ deny }) : undefined })
+    masks.set(agent, { key, hidden, dispose: deny.length > 0 ? agent.ctx.tools.restrict({ deny }) : undefined })
   }
 
   ctx.effect(() => ctx.systemPrompt.section({
@@ -89,7 +137,7 @@ export function apply(ctx, config) {
     order: 3150,
     interpolate: false,
     text: (context) => {
-      const hidden = hiddenNames(context.agent)
+      const hidden = hiddenNames(context?.agent ?? context?.toolStep?.agent)
       if (hidden.length === 0) return ""
       return [
         "## 按需加载的工具",
@@ -101,6 +149,9 @@ export function apply(ctx, config) {
 
   ctx.effect(() => ctx.tools.register({
     name: LOADER,
+    // Only changes this plugin's own state, so it runs under any execution
+    // environment (dsh-tool-environment with a remote host selected).
+    environment: "independent",
     description: "加载系统提示词「按需加载的工具」里列出的工具。names 写精确名，或以 * 结尾的前缀（如 schedule_*）。加载后从下一步起可用，本会话内保持。",
     parameters: {
       type: "object",
@@ -114,8 +165,7 @@ export function apply(ctx, config) {
     },
     async execute(args, exec) {
       const names = (args.names ?? []).filter(n => typeof n === "string" && n.length > 0)
-      let all = []
-      all = allSchemas().map(s => s.name)
+      const all = reachable(exec.agent).map(s => s.name)
       const ok = []
       const bad = []
       for (const n of names) {

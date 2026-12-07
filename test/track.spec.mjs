@@ -248,3 +248,15 @@ test("views: legacyName never reuses an existing name", () => {
     store.io.existsSync = original
   }
 })
+
+test("frame_update and ledger_update run under any execution environment", async () => {
+  const tools = []
+  const ctx = {
+    effect: fn => fn(), tools: { register: t => { tools.push(t) } }, provide: () => {}, logger: { warn: () => {} },
+    on: () => {}, get: () => undefined,
+  }
+  await apply(ctx, new Config({}))
+  const byName = Object.fromEntries(tools.map(t => [t.name, t]))
+  assert.equal(byName.frame_update?.environment, "independent")
+  assert.equal(byName.ledger_update?.environment, "independent")
+})

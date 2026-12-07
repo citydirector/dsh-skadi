@@ -28,7 +28,7 @@ Plugins list shows one entry instead of seven.
 | `plugin/env` | Detected OS and toolchain as runtime context, plus user notes, with a settings page. Provides the `skadiEnv` service. |
 | `plugin/track` | Task frame, ledger, inbox and debt reminders. Registers `frame_update` and `ledger_update`, provides the `skadiTrack` service. |
 | `plugin/context` | Picks one work-type card per user message and sends it as runtime context. |
-| `plugin/discover` | Keeps rarely used tools out of requests and registers `tool_load`. |
+| `plugin/discover` | Keeps rarely used tools out of requests and registers `tool_load`. Reads each agent's own tool view, so tools a preset registers in its scope (`skadi`, `skadi-ptc`) are covered, and under a PTC root the mask also applies to the program bindings. |
 | `plugin/council` | Saves long subagent reports, passes frozen decisions down, throttles delegation. |
 | `plugin/guard` | Rejects machine-private data and conversation narrative in written output. |
 | `plugin/voice` | Checks the final reply against a verbal-tic word list and asks for one rewrite on a hard hit. |
@@ -38,12 +38,17 @@ later ones read through `ctx.get()` already exist. A module whose injected
 services are missing waits instead of failing; the suite still loads in a
 profile without tools or a system prompt.
 
+`tool_load`, `frame_update` and `ledger_update` declare `environment: 'independent'`:
+they only touch this plugin's state on the DSH host, so they keep working when
+`dsh-tool-environment` has a remote host selected instead of failing with
+`ENVIRONMENT_UNSUPPORTED`.
+
 ## Install
 
 Install from this repository into the profile you use (`desktop`, `web`, …):
 
 ```sh
-dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.3
+dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.4
 ```
 
 Then reload DSH. The bundle patch inserts the single `skadi` row; the package
