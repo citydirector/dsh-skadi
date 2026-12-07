@@ -531,6 +531,11 @@ export function createTracker(config, io) {
     return (task.debts ?? []).filter(d => d && DEBT_TEXT[d.kind]).map(d => `- ${DEBT_TEXT[d.kind]}（原因：${d.why || "未记录"}）`)
   }
 
+  /** Signature of the debts really owed: kind plus the message it is for, so a new interjection re-notifies. */
+  function debtSig(task) {
+    return (task.debts ?? []).filter(d => d && DEBT_TEXT[d.kind]).map(d => `${d.kind}:${d.ref ?? ""}`).sort()
+  }
+
   function debtText(task) {
     const owed = debtLines(task)
     const lines = []
@@ -560,7 +565,7 @@ export function createTracker(config, io) {
       v.anchorPending = false
       out.push(userMessage(anchorText(task), "锚点"))
     }
-    const sig = JSON.stringify([(task.debts ?? []).filter(d => d && DEBT_TEXT[d.kind]).map(d => `${d.kind}:${d.ref ?? ""}`).sort(), task.inbox.map(i => i.id)])
+    const sig = JSON.stringify([debtSig(task), task.inbox.map(i => i.id)])
     if (sig !== v.remindedDebts) {
       v.remindedDebts = sig
       const text = debtText(task)
@@ -639,7 +644,7 @@ export function createTracker(config, io) {
     }
     const owed = g.owed
     if (GATEWAY_TOOLS.has(toolName)) {
-      const sig = JSON.stringify([(g.task.debts ?? []).map(d => d.kind).sort(), g.T])
+      const sig = JSON.stringify([debtSig(g.task), g.T])
       if (sig === v.gateNoticeSig) return { kind: "allow" }
       v.gateNoticeSig = sig
       return { kind: "notice", text: `[skadi-track] 上下文约 ${totalTokens} tokens，${g.line}，台账还欠：\n${owed}\n这次 ${toolName} 已放行；请在程序里先调 ledger_update / frame_update 补完，或直接 context_compact。` }

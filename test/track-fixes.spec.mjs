@@ -184,3 +184,16 @@ test("onShell: a clean zero-fail summary adds nothing to the inbox; a real FAIL 
   t.onShell(r, "k", "pwsh_run", "python test2.py", { value: { text: "test_self_name_note: PASS 40 FAIL 2" } })
   assert.equal(store.load(r).task.inbox.length, 1)
 })
+
+// ------------------------------------------------ follow-up: gateway notice follows the same debt signature
+
+test("gate: run_code gets a fresh notice when a new interjection replaces the frame debt", () => {
+  const { r, t } = started()
+  t.onUserMessages(r, "k", [{ id: "m1", text: "先改 A" }])
+  assert.equal(t.gate(r, "k", "run_code", 170000).kind, "notice")
+  assert.equal(t.gate(r, "k", "run_code", 170000).kind, "allow", "same debt set: no repeat")
+  t.onUserMessages(r, "k", [{ id: "m2", text: "再改 B" }])
+  const again = t.gate(r, "k", "run_code", 170000)
+  assert.equal(again.kind, "notice")
+  assert.match(again.text, /再改 B/)
+})
