@@ -57,6 +57,15 @@ const DEBT_TEXT = {
 }
 
 const SIGNAL_OUTPUT = /\b(Error|Traceback|FAILED|FAIL|Exception|panic|warning|WARN)\b|\b\d+\s+(skipped|pending)\b|(^|\s)(SKIP|skipped)\b/
+/**
+ * Zero counters in test summaries ("PASS 42 FAIL 0", "0 failed", "errors: 0")
+ * report the absence of a problem; they are removed before SIGNAL_OUTPUT runs.
+ */
+const ZERO_WORD = "(?:FAIL(?:ED|URES?|S)?|ERRORS?|WARN(?:INGS?|S)?|SKIP(?:PED|S)?|PENDING|EXCEPTIONS?)"
+const ZERO_COUNT = new RegExp(`\\b${ZERO_WORD}\\b\\s*[:=]?\\s*0+(?![\\d.])|\\b0+\\s+${ZERO_WORD}\\b`, "gi")
+export function outputSignal(line) {
+  return SIGNAL_OUTPUT.test(String(line).replace(ZERO_COUNT, " "))
+}
 const SIGNAL_DIFF = /\|\|\s*true\b|catch\s*(\([^)]*\))?\s*\{\s*\}|--force\b|\bTODO\b|\bFIXME\b|\bXXX\b/
 const SIGNAL_SPEECH = /顺便|另外发现|先绕过|暂时(先)?|回头再|workaround|for now|temporarily/i
 const DONE_CLAIM = /(已|全部|都)?完成|做完了|搞定|done\b|completed\b|finished\b/i
@@ -68,6 +77,19 @@ function textOf(content) {
 
 function excerpt(text, lines = 3) {
   return String(text).split(/\r?\n/).map(s => s.trimEnd()).filter(Boolean).slice(0, lines).join("\n").slice(0, 400)
+}
+
+/**
+ * The doctor's own new messages in a pre-step batch: source.kind "user"
+ * (typed in a client or sent through the SDK), no producer-declared context
+ * form, and some non-blank text. Plugin notices, compaction checkpoints,
+ * relays and blank or image-only messages are not interjections.
+ */
+export function doctorMessages(messages) {
+  return (messages ?? [])
+    .filter(m => m?.role === "user" && m.source?.kind === "user" && !m.source?.form)
+    .map(m => ({ id: m.id, text: textOf(m.content) }))
+    .filter(m => m.text.trim() !== "" && !/^\s*\[skadi-/.test(m.text))
 }
 
 function userMessage(text, summary) {
@@ -379,14 +401,23 @@ export function createTracker(config, io) {
   // ---- observations
 
   function onUserMessages(root, key, texts, isFirstStepOfTurn) {
-    if (texts.length === 0) return
+    const msgs = (texts ?? []).map(m => (typeof m === "string" ? { text: m } : m)).filter(m => String(m.text ?? "").trim() !== "")
+    if (msgs.length === 0) return
     withState(root, (state) => {
       const task = state.task
       if (!task || task.status !== "active") return { dirty: false }
-      for (const text of texts) task.origin.push({ time: store.stamp(), text: text.slice(0, 2000) })
+      // A message already recorded (same id) is never counted twice.
+      const fresh = msgs.filter(m => !m.id || !task.origin.some(o => o.id === m.id))
+      if (fresh.length === 0) return { dirty: false }
+      for (const m of fresh) task.origin.push({ time: store.stamp(), text: String(m.text).slice(0, 2000), ...(m.id ? { id: m.id } : {}) })
       const started = task.milestones.length > 0
       if (started) {
-        addDebt(task, "frame", "博士插话")
+        const last = fresh[fresh.length - 1]
+        const why = `博士插话「${excerpt(last.text, 1).slice(0, 40)}」`
+        const ref = last.id ?? `${task.origin.length}`
+        const d = (task.debts ?? []).find(x => x.kind === "frame")
+        if (d) { d.why = why; d.ref = ref }
+        else { addDebt(task, "frame", why); task.debts.find(x => x.kind === "frame").ref = ref }
         vol(key).anchorPending = true
       }
       return { dirty: true, isFirstStepOfTurn }
@@ -436,7 +467,7 @@ export function createTracker(config, io) {
       if (failed && v.failures.get(sig) === config.repeatFailures) { addDebt(task, "pitfall", `连续 ${config.repeatFailures} 次失败：${sig.slice(0, 80)}`); dirty = true }
       if (failed) { addInbox(state, "非零退出", `${tool}: ${sig.slice(0, 120)}`, out || "(无输出)"); dirty = true }
       else {
-        const hit = out.split(/\r?\n/).filter(l => SIGNAL_OUTPUT.test(l))
+        const hit = out.split(/\r?\n/).filter(outputSignal)
         if (hit.length > 0) { addInbox(state, "输出含错误或警告", `${tool}: ${sig.slice(0, 120)}`, hit.join("\n")); dirty = true }
       }
       return { dirty }
@@ -481,25 +512,30 @@ export function createTracker(config, io) {
   // ---- what the model sees
 
   function anchorText(task) {
-    const origin = task.origin[0]?.text ?? task.goal ?? ""
+    // The latest doctor message; the full history stays in task.origin and frame.md.
+    const latest = task.origin.at(-1)?.text || task.goal || ""
     const current = task.milestones.find(m => m.status === "进行") ?? task.milestones.find(m => m.status === "待做")
     const open = task.board.filter(q => q.state === "待拍板" || q.state === "复议中")
     return [
       "[skadi-track 锚点]",
-      `出发点：${excerpt(origin, 1).slice(0, 120)}`,
+      ...(task.goal ? [`目标：${excerpt(task.goal, 1).slice(0, 120)}`] : []),
+      `博士最近一条：${excerpt(latest, 1).slice(0, 120) || "（无）"}`,
       `当前：${current ? `${current.id} ${current.title}` : "（无进行中的里程碑）"}`,
       `下一步：${excerpt(task.ledger.next || "（未填）", 1)}`,
       `待拍板 ${open.length} 项（阻塞 ${open.filter(q => q.blocking).length}）`,
     ].join("\n")
   }
 
+  /** Rendered lines for the debts that are really owed; malformed entries are skipped. */
+  function debtLines(task) {
+    return (task.debts ?? []).filter(d => d && DEBT_TEXT[d.kind]).map(d => `- ${DEBT_TEXT[d.kind]}（原因：${d.why || "未记录"}）`)
+  }
+
   function debtText(task) {
-    const debts = task.debts ?? []
+    const owed = debtLines(task)
     const lines = []
-    if (debts.length > 0 || task.inbox.length > 0) lines.push("[skadi-track] 刚发生的事需要补记：")
-    if (debts.length > 0) {
-      for (const d of debts) lines.push(`- ${DEBT_TEXT[d.kind] ?? d.kind}（原因：${d.why}）`)
-    }
+    if (owed.length > 0 || task.inbox.length > 0) lines.push("[skadi-track] 刚发生的事需要补记：")
+    lines.push(...owed)
     if (task.inbox.length > 0) lines.push(`- inbox 有 ${task.inbox.length} 条待分拣（ledger_update action=triage），见 .skadi/inbox.md 或下面：`, ...task.inbox.slice(0, 5).map(i => `  ${i.id} ${i.signal}：${i.excerpt.split("\n")[0].slice(0, 100)}`))
     return lines.join("\n")
   }
@@ -524,7 +560,7 @@ export function createTracker(config, io) {
       v.anchorPending = false
       out.push(userMessage(anchorText(task), "锚点"))
     }
-    const sig = JSON.stringify([(task.debts ?? []).map(d => d.kind).sort(), task.inbox.map(i => i.id)])
+    const sig = JSON.stringify([(task.debts ?? []).filter(d => d && DEBT_TEXT[d.kind]).map(d => `${d.kind}:${d.ref ?? ""}`).sort(), task.inbox.map(i => i.id)])
     if (sig !== v.remindedDebts) {
       v.remindedDebts = sig
       const text = debtText(task)
@@ -553,9 +589,13 @@ export function createTracker(config, io) {
     return `[skadi-track] 结束前还欠这些（只拉回这一次）：\n${reasons.join("\n").replace(/^\[skadi-track\] 刚发生的事需要补记：\n/, "")}\n补完再结束；确实不需要补的，写明原因。`
   }
 
-  /** Compaction line T and the active task when near it with debts, or undefined. */
-  function gateState(root, totalTokens) {
-    const W = config.windowTokens
+  /**
+   * Compaction line T and the active task when near it with debts, or undefined.
+   * `windowTokens` is the routed model's real context window when the token
+   * meter reports one; the configured W is only the fallback.
+   */
+  function gateState(root, totalTokens, windowTokens) {
+    const W = Number.isFinite(windowTokens) && windowTokens > 0 ? windowTokens : config.windowTokens
     const M = W - config.outputReserve
     let H = config.headroomTokens
     if (H >= M) H = Math.floor(M * 0.25)
@@ -564,15 +604,17 @@ export function createTracker(config, io) {
     if (totalTokens < warn) return undefined
     const state = store.load(root)
     const task = state.task
-    if (!task || task.status !== "active" || (task.debts ?? []).length === 0) return undefined
-    return { T, task }
+    if (!task || task.status !== "active") return undefined
+    const owed = debtLines(task)
+    if (owed.length === 0) return undefined
+    return { T, task, owed: owed.join("\n"), line: totalTokens >= T ? `已超过压缩线 ${T}` : `接近压缩线 ${T}` }
   }
 
   /** Whether a tool call should be held back to protect the record before compaction. */
-  function compactionGate(root, totalTokens) {
-    const g = gateState(root, totalTokens)
+  function compactionGate(root, totalTokens, windowTokens) {
+    const g = gateState(root, totalTokens, windowTokens)
     if (!g) return undefined
-    return `skadi-track 暂停了这次调用：上下文约 ${totalTokens} tokens，接近压缩线 ${g.T}，而台账还欠：\n${debtText(g.task)}\n先用 ledger_update / frame_update 补完（只能调 run_code 时就在程序里转调），再继续；也可以直接 context_compact。`
+    return `skadi-track 暂停了这次调用：上下文约 ${totalTokens} tokens，${g.line}，而台账还欠：\n${g.owed}\n先用 ledger_update / frame_update 补完（只能调 run_code 时就在程序里转调），再继续；也可以直接 context_compact。`
   }
 
   /**
@@ -586,21 +628,21 @@ export function createTracker(config, io) {
    * clears and after each fail-open, so at most one in every N+1 ordinary calls
    * slips through while debts stay open.
    */
-  function gate(root, key, toolName, totalTokens) {
+  function gate(root, key, toolName, totalTokens, windowTokens) {
     if (OWN_TOOLS.has(toolName) || READ_ONLY_TOOLS.has(toolName) || RESCUE_TOOLS.has(toolName)) return { kind: "allow" }
     const v = vol(key)
-    const g = gateState(root, totalTokens)
+    const g = gateState(root, totalTokens, windowTokens)
     if (!g) {
       v.gateDenies = 0
       v.gateNoticeSig = ""
       return { kind: "allow" }
     }
-    const owed = debtText(g.task)
+    const owed = g.owed
     if (GATEWAY_TOOLS.has(toolName)) {
       const sig = JSON.stringify([(g.task.debts ?? []).map(d => d.kind).sort(), g.T])
       if (sig === v.gateNoticeSig) return { kind: "allow" }
       v.gateNoticeSig = sig
-      return { kind: "notice", text: `[skadi-track] 上下文约 ${totalTokens} tokens，接近压缩线 ${g.T}，台账还欠：\n${owed}\n这次 ${toolName} 已放行；请在程序里先调 ledger_update / frame_update 补完，或直接 context_compact。` }
+      return { kind: "notice", text: `[skadi-track] 上下文约 ${totalTokens} tokens，${g.line}，台账还欠：\n${owed}\n这次 ${toolName} 已放行；请在程序里先调 ledger_update / frame_update 补完，或直接 context_compact。` }
     }
     if (v.gateDenies >= GATE_FAIL_OPEN_AFTER) {
       const denied = v.gateDenies
@@ -609,7 +651,7 @@ export function createTracker(config, io) {
       return { kind: "fail-open", text: `[skadi-track] 警告：连续 ${denied} 次拦截后台账仍欠账，为避免自锁已放行这次 ${toolName}（上下文约 ${totalTokens} tokens，压缩线 ${g.T}）。还欠：\n${owed}` }
     }
     v.gateDenies += 1
-    return { kind: "deny", reason: compactionGate(root, totalTokens) }
+    return { kind: "deny", reason: compactionGate(root, totalTokens, windowTokens) }
   }
 
   function safelyLog(root, type, data) {
@@ -710,10 +752,10 @@ export async function apply(ctx, config) {
       const key = sessionKey(agent)
       const v = tracker.vol(key)
       // New genuine user messages.
-      const userTexts = (decision.messages ?? []).filter(m => m.role === "user" && m.source?.kind === "user").map(m => textOf(m.content))
-      if (userTexts.length > 0) {
-        v.originHint = userTexts[0]
-        tracker.onUserMessages(root, key, userTexts, step === 1)
+      const doctor = doctorMessages(decision.messages)
+      if (doctor.length > 0) {
+        v.originHint = doctor[0].text
+        tracker.onUserMessages(root, key, doctor, step === 1)
       }
       // Compaction.
       if (compactionHandle?.stateOf) {
@@ -785,7 +827,9 @@ export async function apply(ctx, config) {
     if (!meter) return next()
     const decision = safely(() => {
       const total = meter.measure(exec.agent.session).totalTokens
-      return tracker.gate(rootOf(exec.agent), sessionKey(exec.agent), exec.name, total)
+      let window
+      try { window = meter.contextPressure?.(exec.agent.session)?.contextWindow } catch { /* fall back to config */ }
+      return tracker.gate(rootOf(exec.agent), sessionKey(exec.agent), exec.name, total, window)
     })
     if (decision?.kind === "deny") return { kind: "deny", reason: decision.reason }
     if (decision?.kind === "fail-open") log("%s", decision.text)
