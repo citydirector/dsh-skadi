@@ -56,19 +56,114 @@ const DEBT_TEXT = {
   subagent: "子代理回报的抽查与冲突检查（ledger_update action=add_fact，或 action=checked_subagent）",
 }
 
-const SIGNAL_OUTPUT = /\b(Error|Traceback|FAILED|FAIL|Exception|panic|warning|WARN)\b|\b\d+\s+(skipped|pending)\b|(^|\s)(SKIP|skipped)\b/
+/**
+ * Error and warning words in tool output. FAIL is not here: as a bare word it
+ * shows up in test names ("ok 3 - a real FAIL does"); test failures are read
+ * from the frameworks' own status and summary lines in TEST_FAILURE instead.
+ */
+const SIGNAL_OUTPUT = /\b(Error|Traceback|Exception|panic|warning|WARN)\b|\b\d+\s+(skipped|pending)\b|(^|\s)(SKIP|skipped)\b/
+/**
+ * Test-framework failure lines: TAP "not ok" (not "# TODO") and "# fail N",
+ * node:test "ℹ fail N", jest/vitest "FAIL <file>" and "Tests: N failed",
+ * pytest "FAILED <id>" and "== N failed ... ==", go "--- FAIL:" and "FAIL <pkg>",
+ * mocha "N failing", cargo "test result: FAILED", unittest "FAILED (failures=N)",
+ * and counters such as "PASS 40 FAIL 2" or "failures: 3". Zero counters are
+ * stripped by ZERO_COUNT before this runs.
+ */
+const TEST_FAILURE = [
+  // status lines, upper case as the frameworks print them
+  new RegExp([
+    "^\\s*(✖|×|❌)?\\s*FAIL(ED)?\\b",
+    "^\\s*--- FAIL\\b",
+    "\\btest result: FAILED\\b",
+    "\\bBUILD FAILED\\b",
+  ].join("|")),
+  // TAP status and counters, any case
+  new RegExp([
+    "^\\s*not ok\\b(?!.*#\\s*TODO\\b)",
+    "^\\s*(#|ℹ)?\\s*fail(ed|ures?)?\\s*[:=]?\\s*0*[1-9]\\d*\\b",
+    "\\bFAIL(ED|URES?|S)?\\s*[:=]?\\s*\\(?\\s*(failures=)?0*[1-9]\\d*\\b",
+    "\\b0*[1-9]\\d*\\s+(failed|failures?|failing)\\b",
+  ].join("|"), "i"),
+]
+/** Lines that are never findings: passing TAP / node:test lines (test names), subtest headers, git line-ending notices. */
+const OUTPUT_NOISE = new RegExp([
+  "^\\s*ok\\s+\\d+\\b",
+  "^\\s*✔",
+  "^\\s*#\\s*Subtest:",
+  "\\b(LF will be replaced by CRLF|CRLF will be replaced by LF)\\b",
+  "^\\s*The file will have its original line endings in your working directory",
+].join("|"), "i")
 /**
  * Zero counters in test summaries ("PASS 42 FAIL 0", "0 failed", "errors: 0")
- * report the absence of a problem; they are removed before SIGNAL_OUTPUT runs.
+ * report the absence of a problem; they are removed before the signals run.
  */
-const ZERO_WORD = "(?:FAIL(?:ED|URES?|S)?|ERRORS?|WARN(?:INGS?|S)?|SKIP(?:PED|S)?|PENDING|EXCEPTIONS?)"
+const ZERO_WORD = "(?:FAIL(?:ED|URES?|S|ING)?|ERRORS?|WARN(?:INGS?|S)?|SKIP(?:PED|S)?|PENDING|EXCEPTIONS?)"
 const ZERO_COUNT = new RegExp(`\\b${ZERO_WORD}\\b\\s*[:=]?\\s*0+(?![\\d.])|\\b0+\\s+${ZERO_WORD}\\b`, "gi")
 export function outputSignal(line) {
-  return SIGNAL_OUTPUT.test(String(line).replace(ZERO_COUNT, " "))
+  const text = String(line)
+  if (OUTPUT_NOISE.test(text)) return false
+  const rest = text.replace(ZERO_COUNT, " ")
+  return SIGNAL_OUTPUT.test(rest) || TEST_FAILURE.some(re => re.test(rest))
 }
 const SIGNAL_DIFF = /\|\|\s*true\b|catch\s*(\([^)]*\))?\s*\{\s*\}|--force\b|\bTODO\b|\bFIXME\b|\bXXX\b/
-const SIGNAL_SPEECH = /顺便|另外发现|先绕过|暂时(先)?|回头再|workaround|for now|temporarily/i
-const DONE_CLAIM = /(已|全部|都)?完成|做完了|搞定|done\b|completed\b|finished\b/i
+/**
+ * Assistant prose that reports a workaround taken, something left for later,
+ * or a side issue found. Explanatory prose that merely contains 绕过 / 顺带 /
+ * 暂时 / workaround ("这个参数用来绕过代理", "顺带一提") is not a finding: the
+ * phrase has to describe something done or left behind.
+ */
+const SIGNAL_SPEECH = new RegExp([
+  // a workaround that was actually taken
+  "(先|暂时|临时|暂且|只好|姑且)(先)?(绕过|跳过|屏蔽|注释掉|关掉|禁用|写死|硬编码|忽略|吞掉|打桩|mock)",
+  "(已经?|我)?绕过(了|去了)",
+  "绕过去(了)?|绕开了",
+  // something left behind
+  "回头再(修|改|处理|看|补|弄|查|说)|留到(以后|后面|下次|之后)|以后再(修|改|处理|补)|先不(修|管|处理)|暂不(修|处理)|没(来得及|顾上)(修|改|处理)",
+  // a side issue found or touched
+  "(另外|顺便|顺带|顺手)(还)?发现|(顺便|顺带|顺手)(把\\S{1,20})?(修|改|处理|删|加)(了|掉)",
+  // English
+  "\\b(used|added|applied|put in|went with|took) (a |the )?(temporary |quick )?(workaround|hack)\\b|\\bworked around\\b",
+  "\\b(skipped|disabled|stubbed|mocked|hard-?coded|commented out|ignored|bypassed|silenced)\\b.*\\b(for now|temporarily)\\b",
+  "\\b(for now|temporarily),? (i |we )?(skipped|disabled|stubbed|mocked|hard-?coded|commented out|ignored|bypassed|silenced)\\b",
+  "\\b(left|leaving|deferred)\\b.*\\b(for later|as a follow-?up|for another time)\\b|\\b(also|incidentally) (found|noticed)\\b",
+].join("|"), "i")
+export function speechSignal(line) { return SIGNAL_SPEECH.test(String(line)) }
+/**
+ * A claim that the whole task is finished or delivered. Bare "完成" / "做完" /
+ * "done" about one small step is not one; see doneClaim() for the milestone case.
+ */
+const DONE_CLAIM = new RegExp([
+  "(全部|全都|都已?经?|所有\\S{0,6}都已?经?|已经?全部|整体|整个任务都?已?经?|(?<!子)任务(已经?|都)?)(完成|做完|搞定|结束)",
+  "(已经?|均已|都已)?(完成|做完)(了)?(全部|所有)",
+  "已经?(交付|交差)|交付(完成|完毕|了)|可以交付|大功告成|收工了?",
+  "\\b(all|everything)( (tasks?|milestones?|work|items?|steps?|of (it|them)))?( (is|are|has been|have been))? (now )?(done|complete|completed|finished)\\b",
+  "\\b(the |this )?(whole |entire )?(task|job|work) (is|has been) (now )?(fully )?(done|complete|completed|finished)\\b",
+  "\\b(fully|all) delivered\\b|\\bready to (ship|deliver)\\b|\\b(all|everything) wrapped up\\b",
+].join("|"), "i")
+/** A completion word, for a sentence that also names an open milestone. */
+const DONE_WORD = /完成|做完|搞定|弄好|修好|\b(done|complete|completed|finished|fixed)\b/i
+/** Negated or partial completion: "还没完成", "未完成", "not done yet", "部分完成". */
+const NOT_DONE = /(没有?|未|尚未|还没有?|不|没能|无法|部分|一半|基本)(全部|都|能)?(完成|做完|搞定|弄好|修好|交付)|\b(not|never|isn't|aren't|wasn't|hasn't|haven't)( (yet|been|fully|quite|all|entirely|everything|is|are))* (done|complete|completed|finished|delivered|fixed)\b|\b(incomplete|unfinished|partially)\b/i
+
+/**
+ * Whether the reply claims completion in a way the open milestones contradict:
+ * an explicit whole-task or delivery claim, or a completion word in the same
+ * sentence as an open milestone's id or title. Negated sentences never count.
+ */
+export function doneClaim(text, open = []) {
+  const sentences = String(text ?? "").split(/[\r\n]+|[。！？!?；;]|\.(?:\s|$)/).map(x => x.trim()).filter(Boolean)
+  const names = open.flatMap(m => [m.id, m.title]).filter(n => typeof n === "string" && n.trim().length >= 2).map(n => n.trim().toLowerCase())
+  return sentences.some((line) => {
+    // Negation is judged per clause: "M-001 做完了，M-002 还没完成" still claims M-001.
+    const clauses = line.split(/[，,、]/).filter(c => c.trim() && !NOT_DONE.test(c))
+    if (clauses.some(c => DONE_CLAIM.test(c))) return true
+    if (!clauses.some(c => DONE_WORD.test(c))) return false
+    // The open milestone must be named outside a negated clause.
+    const kept = clauses.join(" ").toLowerCase()
+    return names.some(n => kept.includes(n))
+  })
+}
 
 function textOf(content) {
   if (typeof content === "string") return content
@@ -419,6 +514,8 @@ export function createTracker(config, io) {
         if (d) { d.why = why; d.ref = ref }
         else { addDebt(task, "frame", why); task.debts.find(x => x.kind === "frame").ref = ref }
         vol(key).anchorPending = true
+        // Read by the next beforeStep only (the resume notice must not swallow it).
+        vol(key).freshInterjection = last.text
       }
       return { dirty: true, isFirstStepOfTurn }
     })
@@ -489,7 +586,7 @@ export function createTracker(config, io) {
   }
 
   function onAssistantText(root, text) {
-    const hits = String(text).split(/\r?\n/).filter(l => SIGNAL_SPEECH.test(l))
+    const hits = String(text).split(/\r?\n/).filter(speechSignal)
     if (hits.length === 0) return
     withState(root, (state) => {
       if (!state.task) return { dirty: false }
@@ -552,13 +649,21 @@ export function createTracker(config, io) {
     const task = state.task
     if (!task || task.status !== "active") return []
     const out = []
+    const fresh = v.freshInterjection
+    v.freshInterjection = undefined
     if (!v.sawFirstStep) {
       v.sawFirstStep = true
       if (step === 1 && task.milestones.length > 0 && !v.resumeAsked) {
+        // A resumed session (or a fresh process on a workspace with an open
+        // task). The doctor's first new message was registered by
+        // onUserMessages like any other; the resume notice must not replace
+        // its reminder, so fall through to the debt reminder below.
         v.resumeAsked = true
         v.anchorPending = false
-        out.push(userMessage(`${anchorText(task)}\n\n这个工作区有未结束的任务「${task.slug}」。先问博士是否继续；继续就从「下一步」接着做，不继续就 frame_update action=close_task outcome=放弃。`, "未结束任务"))
-        return out
+        const ask = fresh
+          ? `博士刚发来新消息「${excerpt(fresh, 1).slice(0, 60)}」。先给它分类（frame_update action=classify_interjection）；它已经说明继续或不继续就照做，没说明再问博士。继续就从「下一步」接着做，不继续就 frame_update action=close_task outcome=放弃。`
+          : "先问博士是否继续；继续就从「下一步」接着做，不继续就 frame_update action=close_task outcome=放弃。"
+        out.push(userMessage(`${anchorText(task)}\n\n这个工作区有未结束的任务「${task.slug}」。${ask}`, "未结束任务"))
       }
     }
     if (v.anchorPending) {
@@ -586,7 +691,7 @@ export function createTracker(config, io) {
     const debtLines = debtText(task)
     if (debtLines) reasons.push(debtLines)
     const open = task.milestones.filter(m => m.status === "待做" || m.status === "进行")
-    if (open.length > 0 && DONE_CLAIM.test(lastAssistant ?? "")) {
+    if (open.length > 0 && doneClaim(lastAssistant, open)) {
       reasons.push(`- 你说完成了，但里程碑 ${open.map(m => m.id).join("、")} 还没完成也没放弃。完成它们、标为放弃并写原因，或改口说明进度。`)
     }
     if (reasons.length === 0) return undefined
@@ -779,6 +884,13 @@ export async function apply(ctx, config) {
     const session = agent?.session
     if (!session || typeof session.eventAt !== "function") return
     const end = Number(session.seq) - 1
+    if (v.lastAssistantSeq < 0 && !v.sawFirstStep) {
+      // First look at this session in this process: whatever the assistant
+      // said before (a resumed or restored session's history) was already
+      // scanned when it was said. Baseline here instead of re-raising it.
+      v.lastAssistantSeq = end
+      return
+    }
     let text
     for (let seq = end; seq > v.lastAssistantSeq && seq >= 0 && seq > end - 200; seq -= 1) {
       const event = session.eventAt(seq)
