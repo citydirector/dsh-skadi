@@ -22,6 +22,7 @@ import * as Env from "./env/index.mjs"
 import * as Guard from "./guard/index.mjs"
 import * as Track from "./track/index.mjs"
 import * as Voice from "./voice/index.mjs"
+import { createScope } from "./scope.mjs"
 import z from "@deepseek-ai/schemastery"
 
 export const name = "skadi"
@@ -30,6 +31,10 @@ export const Config = z.object({
   // env's fields stay at the top level: its settings page addresses them by
   // name. Spreading its own schema keeps env the only source of those fields.
   ...Env.Config.dict,
+  presets: z.array(z.string()).default(["skadi*"])
+    .description("Agent presets the suite acts on: exact ids, or a prefix ending in *. `*` alone means every preset."),
+  presetless: z.boolean().default(false)
+    .description("Also act on agents that run under no agent preset (for example a headless run without a preset roster)."),
   track: Track.Config,
   context: Context.Config,
   discover: Discover.Config,
@@ -53,9 +58,13 @@ export const Config = z.object({
  * @param {{ name?: string, apply: Function, inject?: string[], Config?: unknown }} module
  * @param {string} fallback
  * @param {boolean} [withConfig]
+ * @param {ReturnType<typeof createScope>} [scope] limits the module to in-scope agents
  */
-function asPlugin(module, fallback, withConfig = true) {
-  const plugin = { name: module.name ?? fallback, apply: module.apply }
+function asPlugin(module, fallback, withConfig = true, scope) {
+  const plugin = {
+    name: module.name ?? fallback,
+    apply: scope === undefined ? module.apply : (ctx, config) => module.apply(scope.wrap(ctx), config),
+  }
   if (module.inject) plugin.inject = module.inject
   if (withConfig && module.Config) plugin.Config = module.Config
   return plugin
@@ -66,13 +75,17 @@ function asPlugin(module, fallback, withConfig = true) {
  * @param {z.infer<typeof Config>} config
  */
 export function apply(ctx, config) {
-  const { track, context, discover, council, guard, voice, ...envConfig } = config ?? {}
+  const { track, context, discover, council, guard, voice, presets, presetless, ...envConfig } = config ?? {}
 
-  ctx.plugin(asPlugin(Env, "skadi-env", false), envConfig)
-  ctx.plugin(asPlugin(Track, "skadi-track"), track ?? {})
-  ctx.plugin(asPlugin(Context, "skadi-context"), context ?? {})
-  ctx.plugin(asPlugin(Discover, "skadi-discover"), discover ?? {})
-  ctx.plugin(asPlugin(Council, "skadi-council"), council ?? {})
-  ctx.plugin(asPlugin(Guard, "skadi-guard"), guard ?? {})
-  ctx.plugin(asPlugin(Voice, "skadi-voice"), voice ?? {})
+  // Only agents under a matching preset see the suite (see scope.mjs).
+  const scope = createScope(ctx, { presets, presetless })
+  scope.install()
+
+  ctx.plugin(asPlugin(Env, "skadi-env", false, scope), envConfig)
+  ctx.plugin(asPlugin(Track, "skadi-track", true, scope), track ?? {})
+  ctx.plugin(asPlugin(Context, "skadi-context", true, scope), context ?? {})
+  ctx.plugin(asPlugin(Discover, "skadi-discover", true, scope), discover ?? {})
+  ctx.plugin(asPlugin(Council, "skadi-council", true, scope), council ?? {})
+  ctx.plugin(asPlugin(Guard, "skadi-guard", true, scope), guard ?? {})
+  ctx.plugin(asPlugin(Voice, "skadi-voice", true, scope), voice ?? {})
 }

@@ -24,6 +24,10 @@
 | `plugin/guard` | 拒绝写入内容里的本机私有信息和对话经过。 |
 | `plugin/voice` | 用口癖词表检查最终回复，硬命中时要求重说一次。 |
 
+### 预设范围
+
+套组只作用于用匹配的代理预设组合出来的代理，默认是 `skadi*`，即 [dsh-skadi-presets](https://github.com/citydirector/dsh-skadi-presets) 里的 `skadi` 和 `skadi-ptc`。在其他会话里（包括官方的 `chat`、`standard`、`ptc` 预设），套组的工具（`frame_update`、`ledger_update`、`tool_load`）会被隐藏，调用也会被拒绝；提示词片段和运行时上下文不输出内容；各个监听器（提醒、guard、voice 重写、discover 的工具遮罩）原样放行；也不会创建 `.skadi/` 目录。子代理沿用派生它的代理的预设。实现见 `plugin/scope.mjs`。
+
 模块按依赖顺序挂载：先 `env` 和 `track`，后面模块通过 `ctx.get()` 读取的服务就已存在。注入的服务缺失时，模块会等待而不是报错；profile 里没有工具或系统提示词时，套组仍能加载。
 
 `tool_load`、`frame_update`、`ledger_update` 声明了 `environment: 'independent'`：它们只改 DSH 主机上本插件的状态，所以 `dsh-tool-environment` 选中远程主机时仍可调用，不会以 `ENVIRONMENT_UNSUPPORTED` 失败。
@@ -38,7 +42,7 @@ dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.5
 
 然后重载 DSH。bundle 补丁只插入 `skadi` 这一行；包本身不是插件，所以没有直接叫 `dsh-skadi` 的行。
 
-安装后新建会话，确认：
+安装后**用 `skadi` 或 `skadi-ptc` 预设**新建会话，确认：
 
 - `frame_update`、`ledger_update`、`tool_load` 可用；
 - 运行时上下文里有本机环境和工作类型卡；
@@ -59,6 +63,22 @@ Loader entry 的 id 是 `skadi`。`env` 的字段放在顶层，因为它的设�
       rewriteOnHard: false
 ```
 
+顶层还有两个字段决定套组在哪里生效：
+
+| 字段 | 默认值 | 含义 |
+| --- | --- | --- |
+| `presets` | `["skadi*"]` | 套组生效的代理预设：写完整 id，或以 `*` 结尾的前缀。`["*"]` 表示所有预设。 |
+| `presetless` | `false` | 没有代理预设的代理（例如没有预设名单的 headless 运行）也生效。 |
+
+```yaml
+- id: skadi
+  config:
+    presets: ['skadi*', 'my-preset']   # 加上你自己的预设
+    presetless: true                   # 没有预设的 headless 运行
+```
+
+> **行为变化（0.3.5 之后，尚未发版）：** 之前的版本对 profile 里的所有会话生效。套组的工具和提醒会进入官方 `chat`、`standard`、`ptc` 会话，在 `standard` 里 discover 遮罩还会藏掉 10 个官方工具（`workflow`、`subagent_fork`、`schedule_*` 等）。想恢复旧行为，设置 `presets: ['*']` 和 `presetless: true`。
+
 每个模块只保留一份自己的 schema：套组展开 `Env.Config`，嵌套其余六个，模块新增字段时这里不用再改。套组只校验一次完整配置；`env` 直接接收解析后的配置，不再经过自己的 `Config`，因为它的 volatile `notes` 字段是一个引用对象，不是普通字符串。
 
 ## 测试
@@ -75,6 +95,7 @@ pnpm test
 ## 目录
 
 - `plugin/index.mjs`：组合入口，定义 `Config` 和挂载顺序。
+- `plugin/scope.mjs`：预设范围，决定每个模块能看到哪些代理。
 - `plugin/<名称>/index.mjs`：每个功能一个目录，从原来的独立包迁入。`track` 之后新增了压缩闸门的 gateway 放行和 fail-open 计数。0.3.5 起还：
   - 锚点显示博士最近一条消息（历史保留在框架里）；每条新消息只欠一次插话分类，重复投递或已分类的消息不再追问；恢复会话后的第一条新消息和平时一样登记，不会重新扫描恢复出来的历史；
   - 压缩线按路由模型的真实上下文窗口（`tokenMeter.contextPressure().contextWindow`，没有时回退到 `windowTokens`）计算，没有真正欠账时不提醒；

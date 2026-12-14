@@ -33,6 +33,18 @@ Plugins list shows one entry instead of seven.
 | `plugin/guard` | Rejects machine-private data and conversation narrative in written output. |
 | `plugin/voice` | Checks the final reply against a verbal-tic word list and asks for one rewrite on a hard hit. |
 
+### Preset scope
+
+The suite only acts on agents composed under a matching agent preset — by
+default `skadi*`, which covers `skadi` and `skadi-ptc` from
+[dsh-skadi-presets](https://github.com/citydirector/dsh-skadi-presets). In any
+other session, including the official `chat`, `standard` and `ptc` presets, its
+tools (`frame_update`, `ledger_update`, `tool_load`) are hidden and refuse to
+run, its prompt sections and runtime contexts render nothing, its listeners
+(reminders, guard, voice rewrite, discover's tool mask) pass the agent through
+untouched, and it writes no `.skadi/` folder. Subagents inherit the preset of
+the agent that spawned them. See `plugin/scope.mjs`.
+
 Modules mount in dependency order — `env` and `track` first, so the services the
 later ones read through `ctx.get()` already exist. A module whose injected
 services are missing waits instead of failing; the suite still loads in a
@@ -54,7 +66,8 @@ dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.5
 Then reload DSH. The bundle patch inserts the single `skadi` row; the package
 itself is not a plugin, so no row names `dsh-skadi` bare.
 
-After installation, start a new session and verify:
+After installation, start a new session **with the `skadi` or `skadi-ptc`
+preset** and verify:
 
 - `frame_update`, `ledger_update` and `tool_load` are available;
 - the runtime context contains the machine environment and work-type card;
@@ -76,6 +89,26 @@ the rest per module:
     voice:
       rewriteOnHard: false
 ```
+
+Two top-level fields choose where the suite acts:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `presets` | `["skadi*"]` | Agent presets the suite acts on: exact ids, or a prefix ending in `*`. `["*"]` means every preset. |
+| `presetless` | `false` | Also act on agents that run under no agent preset, such as a headless run without a preset roster. |
+
+```yaml
+- id: skadi
+  config:
+    presets: ['skadi*', 'my-preset']   # add your own preset
+    presetless: true                   # headless runs without a preset
+```
+
+> **Behavior change (unreleased, after 0.3.5):** earlier versions acted on every
+> session in the profile. The suite's tools and reminders reached the official
+> `chat`, `standard` and `ptc` sessions, and in `standard` its discover mask hid
+> ten official tools (`workflow`, `subagent_fork`, `schedule_*`, …). To restore
+> the old behavior, set `presets: ['*']` and `presetless: true`.
 
 Each module keeps the only copy of its schema: the suite spreads `Env.Config`
 and nests the other six, so a field added to a module needs no second edit here.
@@ -101,6 +134,7 @@ process is allowed; they fail with `EPERM` where it is not.
 ## Package layout
 
 - `plugin/index.mjs` — the composed entry: `Config` and the mount order.
+- `plugin/scope.mjs` — the preset scope: which agents each module sees.
 - `plugin/<name>/index.mjs` — one feature per directory, carried over from its
   standalone package. `track` has since gained the gateway pass-through and the
   fail-open counter for the compaction gate. Since 0.3.5 it also:
