@@ -60,7 +60,7 @@ they only touch this plugin's state on the DSH host, so they keep working when
 Install from this repository into the profile you use (`desktop`, `web`, …):
 
 ```sh
-dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.3.5
+dsh plugin --profile desktop add github:citydirector/dsh-skadi#v0.4.0
 ```
 
 Then reload DSH. The bundle patch inserts the single `skadi` row; the package
@@ -104,7 +104,7 @@ Two top-level fields choose where the suite acts:
     presetless: true                   # headless runs without a preset
 ```
 
-> **Behavior change (unreleased, after 0.3.5):** earlier versions acted on every
+> **Behavior change in 0.4.0:** earlier versions acted on every
 > session in the profile. The suite's tools and reminders reached the official
 > `chat`, `standard` and `ptc` sessions, and in `standard` its discover mask hid
 > ten official tools (`workflow`, `subagent_fork`, `schedule_*`, …). To restore
