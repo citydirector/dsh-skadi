@@ -46,7 +46,7 @@
     "@deepseek-ai/schemastery": "^3.19.0"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.2.3-alpha.2 <0.3.0"
+    "@deepseek-ai/dsh": ">=0.2.3-alpha.2 <0.4.0 || >=0.3.0-alpha.0 <0.4.0"
   },
   "scripts": {
     "test": "node --test --test-isolation=none test/*.spec.mjs"
