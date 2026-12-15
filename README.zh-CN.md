@@ -77,6 +77,8 @@ Loader entry 的 id 是 `skadi`。`env` 的字段放在顶层，因为它的设�
     presetless: true                   # 没有预设的 headless 运行
 ```
 
+`track.quietReminders`（默认 `true`）让 skadi-track 默认安静：提醒拆成带 key 的条目（`owed:<类型>`、`inbox:<id>`），只有新增或内容变了的条目才再次推送，条目消失不打扰。锚点块只在字段变化时重推，压缩后必推一次。结束前的拉回仍只一次，并列出全部欠账。设为 `false` 则每次变化整组重推。
+
 > **0.4.0 的行为变化：** 之前的版本对 profile 里的所有会话生效。套组的工具和提醒会进入官方 `chat`、`standard`、`ptc` 会话，在 `standard` 里 discover 遮罩还会藏掉 10 个官方工具（`workflow`、`subagent_fork`、`schedule_*` 等）。想恢复旧行为，设置 `presets: ['*']` 和 `presetless: true`。
 
 每个模块只保留一份自己的 schema：套组展开 `Env.Config`，嵌套其余六个，模块新增字段时这里不用再改。套组只校验一次完整配置；`env` 直接接收解析后的配置，不再经过自己的 `Config`，因为它的 volatile `notes` 字段是一个引用对象，不是普通字符串。

@@ -104,6 +104,14 @@ Two top-level fields choose where the suite acts:
     presetless: true                   # headless runs without a preset
 ```
 
+`track.quietReminders` (default `true`) keeps skadi-track quiet: each
+reminder is split into keyed findings (`owed:<kind>`, `inbox:<id>`) and only
+findings that are new or whose content changed are pushed again. A finding that
+disappears never notifies. The anchor block is re-pushed only when its fields
+change, and always once after a compaction. The end-of-turn pull-back still
+fires once and lists everything owed. Set it to `false` to repeat the whole
+reminder on every change.
+
 > **Behavior change in 0.4.0:** earlier versions acted on every
 > session in the profile. The suite's tools and reminders reached the official
 > `chat`, `standard` and `ptc` sessions, and in `standard` its discover mask hid

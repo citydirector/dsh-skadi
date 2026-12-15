@@ -29,6 +29,7 @@ export const Config = z.object({
   headroomTokens: z.number().default(33000).description("与 weave 一致的余量 H。"),
   marginTokens: z.number().default(12000).description("预警线 = 触发线 T 减去这个值。"),
   steerOnStop: z.boolean().default(true).description("结束前仍欠账时拉回一次。"),
+  quietReminders: z.boolean().default(true).description("安静模式：同样的提醒不重复推送，只推新增或内容变了的条目；压缩后锚点必推一次。关闭则每次变化都整组重推。"),
 })
 
 const SOURCE = { kind: "skadi-track" }
@@ -277,7 +278,7 @@ export function createTracker(config, io) {
   const sessions = new Map()
   const vol = key => {
     let v = sessions.get(key)
-    if (!v) { v = { remindedDebts: "", steeredTurn: -1, lastAssistantSeq: -1, failures: new Map(), seenCompactions: 0, sawFirstStep: false, gateDenies: 0, gateNoticeSig: "" }; sessions.set(key, v) }
+    if (!v) { v = { remindedDebts: "", steeredTurn: -1, lastAssistantSeq: -1, failures: new Map(), seenCompactions: 0, sawFirstStep: false, gateDenies: 0, gateNoticeSig: "", remindedFindings: new Map(), anchorSig: "", anchorForce: false }; sessions.set(key, v) }
     return v
   }
 
@@ -604,7 +605,17 @@ export function createTracker(config, io) {
     vol(key).anchorPending = true
   }
 
-  function onCompaction(key) { vol(key).anchorPending = true }
+  /**
+   * After compaction the model no longer sees earlier reminders, so the
+   * quiet-mode memory of what was already pushed is dropped and the anchor is
+   * forced out once.
+   */
+  function onCompaction(key) {
+    const v = vol(key)
+    v.anchorPending = true
+    v.anchorForce = true
+    v.remindedFindings = new Map()
+  }
 
   // ---- what the model sees
 
@@ -642,7 +653,42 @@ export function createTracker(config, io) {
     return lines.join("\n")
   }
 
-  /** Messages to append before a step, or []. Reminds once per distinct debt set. */
+  /**
+   * The reminder as keyed findings: owed:<kind> per debt and inbox:<id> per
+   * inbox item. `content` is what a repeat is compared on; `line` is what the
+   * model is shown.
+   */
+  function findings(task) {
+    const out = new Map()
+    for (const d of task.debts ?? []) {
+      if (!d || !DEBT_TEXT[d.kind]) continue
+      out.set(`owed:${d.kind}`, { content: `${d.ref ?? ""}|${d.why ?? ""}`, line: `- ${DEBT_TEXT[d.kind]}（原因：${d.why || "未记录"}）` })
+    }
+    for (const i of task.inbox ?? []) {
+      out.set(`inbox:${i.id}`, { content: `${i.signal}|${i.where}|${i.excerpt}`, line: `  ${i.id} ${i.signal}：${i.excerpt.split("\n")[0].slice(0, 100)}` })
+    }
+    return out
+  }
+
+  /**
+   * Quiet mode: the text for findings that are new or changed since the last
+   * push, or "" when there is none. Findings that disappeared never notify.
+   * Updates the remembered set to the current one either way.
+   */
+  function quietDebtText(task, v) {
+    const cur = findings(task)
+    const prev = v.remindedFindings
+    v.remindedFindings = new Map([...cur].map(([k, f]) => [k, f.content]))
+    const changed = [...cur].filter(([k, f]) => prev.get(k) !== f.content)
+    if (changed.length === 0) return ""
+    const owed = changed.filter(([k]) => k.startsWith("owed:")).map(([, f]) => f.line)
+    const inbox = changed.filter(([k]) => k.startsWith("inbox:")).map(([, f]) => f.line)
+    const lines = ["[skadi-track] 刚发生的事需要补记：", ...owed]
+    if (inbox.length > 0) lines.push(`- inbox 有 ${task.inbox.length} 条待分拣，其中 ${inbox.length} 条是新的（ledger_update action=triage），见 .skadi/inbox.md 或下面：`, ...inbox.slice(0, 5))
+    return lines.join("\n")
+  }
+
+  /** Messages to append before a step, or []. Reminds once per distinct debt set (quiet mode: once per finding content). */
   function beforeStep(root, key, step) {
     const v = vol(key)
     const state = store.load(root)
@@ -660,6 +706,8 @@ export function createTracker(config, io) {
         // its reminder, so fall through to the debt reminder below.
         v.resumeAsked = true
         v.anchorPending = false
+        v.anchorSig = anchorText(task)
+        v.anchorForce = false
         const ask = fresh
           ? `博士刚发来新消息「${excerpt(fresh, 1).slice(0, 60)}」。先给它分类（frame_update action=classify_interjection）；它已经说明继续或不继续就照做，没说明再问博士。继续就从「下一步」接着做，不继续就 frame_update action=close_task outcome=放弃。`
           : "先问博士是否继续；继续就从「下一步」接着做，不继续就 frame_update action=close_task outcome=放弃。"
@@ -668,7 +716,16 @@ export function createTracker(config, io) {
     }
     if (v.anchorPending) {
       v.anchorPending = false
-      out.push(userMessage(anchorText(task), "锚点"))
+      const text = anchorText(task)
+      // Quiet: an unchanged anchor is not pushed again, except once after compaction.
+      if (!config.quietReminders || v.anchorForce || text !== v.anchorSig) out.push(userMessage(text, "锚点"))
+      v.anchorSig = text
+      v.anchorForce = false
+    }
+    if (config.quietReminders) {
+      const text = quietDebtText(task, v)
+      if (text) out.push(userMessage(text, "补记提醒"))
+      return out
     }
     const sig = JSON.stringify([debtSig(task), task.inbox.map(i => i.id)])
     if (sig !== v.remindedDebts) {
