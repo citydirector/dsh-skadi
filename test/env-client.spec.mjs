@@ -16,9 +16,9 @@ const react = {
   useEffect: noop,
 }
 const primitives = {
-  Button: (p) => el("button", null, ...p.children),
+  // Only the save-bar shell is a Host control here; fields and buttons are drawn by the plugin, so
+  // the mock offers no SettingsValueField or Button (using one would fail the render).
   SettingsForm: (p) => el("form", null, ...p.children),
-  SettingsValueField: (p) => el("field", { id: p.id }, p.label, " | ", p.hint),
   SettingsFormModel: class { constructor() {} bind() { return {} } shell() { return {} } field() { return {} } actions() { return {} } dispose() {} },
   settingsNumberField: (field) => ({ field }),
   settingsTextField: (field) => ({ field }),
@@ -93,6 +93,63 @@ test("env page: the details are trees, and no own text has a fixed pixel size", 
   }
   assert.ok(all.some((n) => n.props?.style?.fontSize === "var(--dsh-content-font-size, 14px)"))
   assert.ok(all.some((n) => n.props?.style?.fontSize === "var(--dsh-content-font-size-secondary, 13px)"))
+})
+
+test("env page: fields and buttons are drawn here, with labels, hints and no fixed pixel size", () => {
+  doc.documentElement.lang = "zh-CN"
+  const edits = []
+  const resets = []
+  const local = { ...props, edit: (n, v) => edits.push([n, v]), resetField: (n) => resets.push(n) }
+  const saved = { c: state.cooldownMs, m: state.maxNotesBytes }
+  state.cooldownMs = { text: "abc", overridden: true, invalid: true }
+  state.maxNotesBytes = { text: "8192", overridden: false, invalid: false }
+  try {
+    const all = render(el(sections(mount().entries)[0].component, local))
+    const row = (name) => all.find((n) => n.props?.["data-setting"] === name)
+    const input = (name) => render(row(name)).find((n) => n.type === "input")
+    const cd = input("cooldownMs")
+    const label = render(row("cooldownMs")).find((n) => n.type === "label")
+    assert.equal(label.props.htmlFor, cd.props.id, "label is tied to its input")
+    assert.equal(cd.props.inputMode, "numeric")
+    assert.equal(cd.props["aria-invalid"], true)
+    const hint = render(row("cooldownMs")).find((n) => n.props?.id === cd.props["aria-describedby"])
+    assert.ok(hint, "aria-describedby points at the hint element")
+    assert.match(text(label), /毫秒/, "the label names the unit")
+    assert.match(text(hint), /300000/, "the hint states the default")
+    assert.match(text(row("cooldownMs")), /请填整数/, "invalid text is shown")
+    assert.match(text(row("cooldownMs")), /已改/, "changed badge")
+    const reset = render(row("cooldownMs")).find((n) => n.type === "button" && text(n) === "恢复默认")
+    assert.ok(reset, "reset entry shown for a changed field")
+    reset.props.onClick()
+    assert.deepEqual(resets, ["cooldownMs"])
+    cd.props.onChange({ target: { value: "42" } })
+    assert.deepEqual(edits, [["cooldownMs", "42"]])
+    // an unchanged, valid field shows neither badge, reset, nor error
+    const mx = input("maxNotesBytes")
+    assert.equal(mx.props["aria-invalid"], undefined)
+    assert.doesNotMatch(text(row("maxNotesBytes")), /已改|恢复默认|请填整数/)
+    // disabled state is passed through and hides the reset entry
+    state.writable = false
+    const ro = render(el(sections(mount().entries)[0].component, local))
+    const roRow = ro.find((n) => n.props?.["data-setting"] === "cooldownMs")
+    assert.equal(render(roRow).find((n) => n.type === "input").props.disabled, true)
+    assert.ok(!render(roRow).some((n) => n.type === "button"), "no reset when read-only")
+    // the refresh control is a plain button with the Host-derived size
+    const refresh = all.find((n) => n.type === "button" && text(n) === "重新检测")
+    assert.ok(refresh)
+    assert.match(String(refresh.props.style.fontSize), /^var\(--dsh-content-font-size-secondary/)
+    assert.match(String(cd.props.style.fontSize), /^var\(--dsh-content-font-size,/)
+    for (const n of all) assert.doesNotMatch(JSON.stringify(n.props?.style ?? {}), /"fontSize":"\d+px"/)
+  } finally { state.writable = true; state.cooldownMs = saved.c; state.maxNotesBytes = saved.m }
+})
+
+test("env page: source uses no Host value field or button and no fixed font-size", async () => {
+  const { readFile } = await import("node:fs/promises")
+  const src = await readFile(join(here, "../plugin/env/client.js"), "utf8")
+  assert.doesNotMatch(src, /SettingsValueField/)
+  assert.doesNotMatch(src, /\bButton\b/)
+  assert.doesNotMatch(src, /font-size\s*:\s*\d+px/i)
+  assert.doesNotMatch(src, /fontSize:\s*["']?\d+(px)?["']?/)
 })
 
 test("env page: the one-line hint follows the current value", () => {

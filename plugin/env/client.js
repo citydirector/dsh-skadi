@@ -20,10 +20,8 @@ window.__ModuleLoader__.load({
     var exports = module.exports;
     const react = require("react");
     const {
-      Button,
       SettingsForm,
       SettingsFormModel,
-      SettingsValueField,
       settingsNumberField,
       settingsTextField,
     } = require("@deepseek-ai/dsh-client-ui-primitives/client");
@@ -299,7 +297,28 @@ window.__ModuleLoader__.load({
       { spec: settingsNumberField("maxNotesBytes"), kind: "number" },
     ];
 
+    // Colours come from the Host theme tokens, which switch with its light/dark theme; the fallbacks
+    // are CSS system colours, which follow the page color-scheme.
+    const C = {
+      border2: "var(--dsw-alias-border-l2, color-mix(in srgb, CanvasText 20%, transparent))",
+      field: "var(--dsw-alias-bg-layer-3, Field)",
+      fieldText: "var(--dsw-alias-label-primary, FieldText)",
+      secondary: "var(--dsw-alias-label-secondary, color-mix(in srgb, CanvasText 80%, transparent))",
+      link: "var(--dsw-alias-link, LinkText)",
+      warn: "var(--dsw-alias-state-warn-label, #b26a00)",
+    };
+
+    // The Host's value field and button size their own text in fixed pixels, so the controls on this
+    // page are drawn here and take their sizes from F.
     const S = {
+      fieldRow: { padding: "6px 0" },
+      fieldHead: { display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" },
+      label: { fontSize: F.body },
+      badge: { fontSize: F.tiny, color: C.secondary, padding: "0 6px", borderRadius: 4, border: "1px solid " + C.border2 },
+      link: { fontSize: F.small, background: "none", border: "none", padding: 0, cursor: "pointer", color: C.link },
+      number: { fontSize: F.body, width: "8em", padding: "2px 6px", borderRadius: 6, border: "1px solid " + C.border2, background: C.field, color: C.fieldText, boxSizing: "border-box" },
+      invalid: { fontSize: F.small, color: C.warn, marginTop: 4 },
+      button: { fontSize: F.small, padding: "2px 10px", borderRadius: 6, border: "1px solid " + C.border2, background: C.field, color: C.fieldText, cursor: "pointer" },
       panel: { border: "1px solid var(--border-subtle, rgba(127,127,127,.25))", borderRadius: 8, padding: "12px 14px", marginBottom: 16 },
       row: { display: "flex", gap: 12, padding: "2px 0", fontSize: F.small },
       key: { minWidth: 160, opacity: 0.7 },
@@ -385,7 +404,7 @@ window.__ModuleLoader__.load({
         { style: S.panel },
         h("div", { style: S.head },
           h("strong", null, t.fixedTitle),
-          h(Button, { variant: "outline", size: "sm", disabled: busy, onClick: doRefresh }, busy ? t.refreshing : t.refresh)),
+          h("button", { type: "button", style: { ...S.button, ...(busy ? { opacity: 0.6, cursor: "default" } : null) }, disabled: busy, onClick: doRefresh }, busy ? t.refreshing : t.refresh)),
         status === undefined ? null : status.unreachable ? h("div", { style: S.hint }, t.unreachable) : rows,
       );
     }
@@ -400,22 +419,27 @@ window.__ModuleLoader__.load({
       const numberField = (name) => {
         const fs = state[name] ?? { text: "", overridden: false, invalid: false };
         const [label, hint] = t.fields[name];
-        const field = h(SettingsValueField, {
-          key: name,
-          id: "plugin-config-skadi-env-" + name,
-          label,
-          hint: valueHint(name, fs.text, l) ?? hint,
-          numeric: true,
-          text: fs.text,
-          overridden: fs.overridden,
-          invalid: fs.invalid,
-          disabled: !state.writable,
-          resetLabel: t.form.reset,
-          overriddenLabel: t.overridden,
-          invalidLabel: t.invalidNumber,
-          onReset: () => props.resetField(name),
-          onEdit: (value) => props.edit(name, value),
-        });
+        const id = "plugin-config-skadi-env-" + name;
+        const disabled = !state.writable;
+        const field = h("div", { key: "f-" + name, style: S.fieldRow },
+          h("div", { style: S.fieldHead },
+            h("label", { style: S.label, htmlFor: id }, label,
+              " ",
+              h("input", {
+                id,
+                type: "text",
+                inputMode: "numeric",
+                style: S.number,
+                value: fs.text,
+                disabled,
+                "aria-invalid": fs.invalid || undefined,
+                "aria-describedby": id + "-hint",
+                onChange: (e) => props.edit(name, e.target.value),
+              })),
+            fs.overridden ? h("span", { key: "badge", style: S.badge }, t.overridden) : null,
+            fs.overridden && !disabled ? h("button", { key: "reset", type: "button", style: S.link, onClick: () => props.resetField(name) }, t.form.reset) : null),
+          fs.invalid ? h("div", { style: S.invalid, role: "alert" }, t.invalidNumber) : null,
+          h("div", { id: id + "-hint", style: S.hint }, valueHint(name, fs.text, l) ?? hint));
         return h("div", { key: name, "data-setting": name }, field, details(name, t, l));
       };
       const body = [
