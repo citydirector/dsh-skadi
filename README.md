@@ -2,7 +2,7 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-[![Release](https://img.shields.io/github/v/tag/citydirector/dsh-skadi?label=release)](https://github.com/citydirector/dsh-skadi/tags) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Release](https://img.shields.io/github/v/tag/citydirector/dsh-skadi?label=release)](https://github.com/citydirector/dsh-skadi/tags) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 Seven DeepSeek Harness features for long agent tasks, composed into **one
 plugin**. Adding the bundle inserts one Loader entry; the seven features mount
@@ -171,6 +171,6 @@ process is allowed; they fail with `EPERM` where it is not.
 
 ## License
 
-[MIT](LICENSE). The reply-tic word list in `plugin/voice/wordlist.json` comes from
+[Apache License 2.0](LICENSE); see also [NOTICE](NOTICE). Releases and commits before the switch from MIT remain available under the MIT License. The reply-tic word list in `plugin/voice/wordlist.json` comes from
 [dsh-yubagu](https://github.com/ericenyan/dsh-yubagu) (MIT); its license is kept in
 `plugin/voice/LICENSE-dsh-yubagu`.

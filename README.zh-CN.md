@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-[![Release](https://img.shields.io/github/v/tag/citydirector/dsh-skadi?label=release)](https://github.com/citydirector/dsh-skadi/tags) [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Release](https://img.shields.io/github/v/tag/citydirector/dsh-skadi?label=release)](https://github.com/citydirector/dsh-skadi/tags) [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 为 DeepSeek Harness 的长任务准备的七项功能，合成**一个插件**。添加 bundle 只插入一个 Loader entry，七个功能在其中挂载，各自保留独立的模块、`Config` 分组和 `inject`。人设预设在 [dsh-skadi-presets](https://github.com/citydirector/dsh-skadi-presets)。
 
@@ -113,4 +113,4 @@ pnpm test
 
 ## 许可证
 
-[MIT](LICENSE)。`plugin/voice/wordlist.json` 的口癖词表来自 [dsh-yubagu](https://github.com/ericenyan/dsh-yubagu)（MIT），其许可证保留在 `plugin/voice/LICENSE-dsh-yubagu`。
+[Apache License 2.0](LICENSE)，另见 [NOTICE](NOTICE)。改用 Apache 之前的版本和提交仍可按 MIT 协议使用。`plugin/voice/wordlist.json` 的口癖词表来自 [dsh-yubagu](https://github.com/ericenyan/dsh-yubagu)（MIT），其许可证保留在 `plugin/voice/LICENSE-dsh-yubagu`。

@@ -9,7 +9,7 @@
     "deepseek-harness",
     "skadi"
   ],
-  "license": "MIT",
+  "license": "Apache-2.0",
   "exports": {
     ".": "./plugin/index.mjs",
     "./client": "./plugin/env/client.js",
@@ -25,7 +25,8 @@
     "cordis.patch.yml",
     "README.md",
     "LICENSE",
-    "README.zh-CN.md"
+    "README.zh-CN.md",
+    "NOTICE"
   ],
   "dsh": {
     "bundle": {

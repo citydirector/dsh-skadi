@@ -1,0 +1,11 @@
+dsh-skadi
+Copyright 2026 citydirector
+
+This product includes software developed by citydirector
+(https://github.com/citydirector/dsh-skadi).
+
+Third-party code
+
+plugin/voice/wordlist.json and plugin/voice/match.mjs are taken or adapted from
+dsh-yubagu (https://github.com/ericenyan/dsh-yubagu). Copyright (c) 2026
+ericenyan, MIT License; the full text is in plugin/voice/LICENSE-dsh-yubagu.
